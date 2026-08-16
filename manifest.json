@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.roymckenzie.omarchy-matomo",
+  "name": "Matomo",
+  "version": "1.0.0",
+  "author": "Roy McKenzie",
+  "license": "MIT",
+  "description": "Live visitors and a visit sparkline from a Matomo instance, with a site picker.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Matomo",
+    "description": "Live users and visit chart from Matomo",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

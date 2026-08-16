@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""POST a Matomo Reporting API call. Token is read from the config file, never argv."""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+
+def fail(message: str, code: int = 1) -> None:
+    sys.stderr.write(message.rstrip() + "\n")
+    raise SystemExit(code)
+
+
+def load_config(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        fail(f"config not found: {path}")
+    except OSError as error:
+        fail(f"could not read config: {error}")
+    except json.JSONDecodeError:
+        fail("config is not valid JSON")
+    if not isinstance(data, dict):
+        fail("config must be a JSON object")
+    url = str(data.get("url") or "").strip()
+    token = str(data.get("token") or "").strip()
+    if not url or not token:
+        fail("config is missing url or token")
+    if not url.lower().startswith(("http://", "https://")):
+        url = "https://" + url
+    return {"url": url.rstrip("/"), "token": token}
+
+
+def endpoint(url: str) -> str:
+    return url if url.endswith("/index.php") else f"{url}/index.php"
+
+
+def post(url: str, fields: dict[str, str], timeout: float = 15.0) -> tuple[int, str]:
+    body = urllib.parse.urlencode(fields).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "io.github.roymckenzie.omarchy-matomo",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.getcode() or 200, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        payload = error.read().decode("utf-8", "replace")
+        return error.code, payload
+    except urllib.error.URLError as error:
+        fail(f"Couldn't reach Matomo: {error.reason}")
+    except TimeoutError:
+        fail("Matomo request timed out")
+
+
+def main(argv: list[str]) -> None:
+    if len(argv) < 3:
+        fail("usage: matomo-request <config.json> <Method.name> [key=value ...]")
+    config = load_config(Path(argv[1]))
+    fields = {
+        "module": "API",
+        "format": "JSON",
+        "token_auth": config["token"],
+        "method": argv[2],
+    }
+    for item in argv[3:]:
+        if "=" not in item:
+            fail(f"expected key=value, got {item}")
+        key, value = item.split("=", 1)
+        if key in {"token_auth", "token", "module"}:
+            continue
+        fields[key] = value
+    status, text = post(endpoint(config["url"]), fields)
+    if status == 401:
+        fail("Matomo rejected the API token", 2)
+    sys.stdout.write(text)
+    if not text.endswith("\n"):
+        sys.stdout.write("\n")
+    if status >= 400:
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)
